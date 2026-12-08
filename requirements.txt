@@ -1,0 +1,4 @@
+requests>=2.31.0
+colorthief>=0.2.1
+Pillow>=10.0.0
+feedparser>=6.0.11

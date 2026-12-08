@@ -23,6 +23,7 @@ class RenderContext:
     thumb_rx: str
     thumb_inner_rx: str
     track_dur_s: str
+    track_begin_s: str = "0s"
 
 
 @dataclass(frozen=True)
@@ -150,8 +151,64 @@ class SvgRenderer:
         svg = svg.replace("{{THUMB_INNER_RX}}", escape(ctx.thumb_inner_rx))
         svg = svg.replace("{{TITLE_FONT_SIZE}}", str(title_font_size))
         svg = svg.replace("{{TRACK_DUR}}", escape(ctx.track_dur_s))
+        svg = svg.replace("{{TRACK_BEGIN}}", escape(ctx.track_begin_s))
+        try:
+            dur_int = max(1, int(float(ctx.track_dur_s)))
+        except ValueError:
+            dur_int = 240
+        svg = svg.replace(
+            "{{TIME_LEFT_SVG}}",
+            self._build_ticking_timer_svg(dur_int, ctx.track_begin_s),
+        )
 
         return svg
+
+    @staticmethod
+    def _build_ticking_timer_svg(duration_s: int, begin: str = "0s") -> str:
+        """Build a pure-SVG SMIL ticking MM:SS elapsed timer synced to duration_s."""
+        line_h = 16
+        base_y = 118
+        dur = max(1, min(duration_s, 900))  # cap discrete keyframes at 15 min
+
+        def _digit_column(x: float, max_digit: int, fn) -> str:
+            digits_svg = "".join(
+                f'<text x="{x}" y="{base_y + d * line_h}" class="t-meta">{d}</text>'
+                for d in range(max_digit + 1)
+            )
+            values: list[str] = []
+            key_times: list[str] = []
+            prev = None
+            for t in range(dur):
+                d = fn(t)
+                if d != prev:
+                    values.append(f"0 {-d * line_h}")
+                    kt = "0" if t == 0 else f"{t / dur:.5f}".rstrip("0").rstrip(".")
+                    key_times.append(kt)
+                    prev = d
+            if len(values) <= 1:
+                return f"<g>{digits_svg}</g>"
+            anim = (
+                f'<animateTransform attributeName="transform" type="translate" '
+                f'calcMode="discrete" dur="{dur}s" begin="{escape(begin)}" '
+                f'repeatCount="indefinite" '
+                f'values="{";".join(values)}" '
+                f'keyTimes="{";".join(key_times)}"/>'
+            )
+            return f"<g>{digits_svg}{anim}</g>"
+
+        m1_max = min(9, (dur - 1) // 600)
+        m0_max = min(9, (dur - 1) // 60) if dur < 600 else 9
+        s1_max = min(5, (dur - 1) // 10) if dur < 60 else 5
+        s0_max = min(9, dur - 1) if dur < 10 else 9
+
+        cols = [
+            _digit_column(160.0, m1_max, lambda t: (t // 600) % 10),
+            _digit_column(167.2, m0_max, lambda t: (t // 60) % 10),
+            f'<text x="174.4" y="{base_y}" class="t-meta">:</text>',
+            _digit_column(178.2, s1_max, lambda t: (t % 60) // 10),
+            _digit_column(185.4, s0_max, lambda t: t % 10),
+        ]
+        return f'<g clip-path="url(#timeLeftClip)">{"".join(cols)}</g>'
 
     def _compute_marquee_params(
         self,
